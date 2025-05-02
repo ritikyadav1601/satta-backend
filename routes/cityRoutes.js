@@ -429,6 +429,85 @@ router.get('/yearly-results/:cityName', async (req, res) => {
         });
     }
 });
+
+// Bulk add historical data
+// Bulk add historical data
+// Update your existing bulk add endpoint to handle partial updates
+router.post('/bulk-add-historical', async (req, res) => {
+    try {
+        const { cityId, year, data } = req.body;
+
+        // Validate city exists
+        const city = await City.findById(cityId);
+        if (!city) {
+            return res.status(404).json({
+                success: false,
+                message: 'City not found'
+            });
+        }
+
+        // Prepare bulk operations
+        const bulkOps = [];
+        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+        months.forEach((month, monthIndex) => {
+            const monthData = data[month];
+            if (monthData) {
+                Object.entries(monthData).forEach(([day, number]) => {
+                    const dayInt = parseInt(day);
+                    const date = new Date(year, monthIndex, dayInt);
+
+                    // Only add if number is valid (0-99)
+                    if (number >= 0 && number <= 99) {
+                        bulkOps.push({
+                            updateOne: {
+                                filter: {
+                                    city: city._id,
+                                    date: date
+                                },
+                                update: {
+                                    $set: {
+                                        number: number,
+                                        revealedAt: new Date(date.setHours(
+                                            parseInt(city.revelationTime.split(':')[0]),
+                                            parseInt(city.revelationTime.split(':')[1])
+                                        ))
+                                    }
+                                },
+                                upsert: true
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        // Execute bulk operation if we have updates
+        let result = { modifiedCount: 0, upsertedCount: 0 };
+        if (bulkOps.length > 0) {
+            result = await DailyNumber.bulkWrite(bulkOps);
+        }
+
+        res.status(200).json({
+            success: true,
+            message: `Processed ${bulkOps.length} records`,
+            data: {
+                city: city.name,
+                year: year,
+                recordsUpdated: bulkOps.length,
+                details: result
+            }
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: 'Server error',
+            error: error.message
+        });
+    }
+});
+
 // Helper functions
 function formatDateKey(date) {
     const d = new Date(date);
