@@ -10,12 +10,29 @@ const app = express();
 connectDB();
 
 // 2. Middlewares
-app.use(cors());
+const corsOptions = {
+    origin: [
+        'http://a4satta.com',
+        'https://a4satta.com',
+        'http://www.a4satta.com',
+        'https://www.a4satta.com'
+    ],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // 3. Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/cities/', cityRouter);
+
+app.get('/', (req, res) => {
+    return res.status(200).send("Server is working fine.");
+})
+
 // 4. Error handling
 app.use(errorHandler);
 
