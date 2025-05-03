@@ -15,14 +15,14 @@ const corsOptions = {
         'http://a4satta.com',
         'https://a4satta.com',
         'http://www.a4satta.com',
-        'https://www.a4satta.com'
+        'https://www.a4satta.com',
     ],
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true
 };
 
-app.use(cors(corsOptions));
+app.use(cors());
 app.use(express.json());
 
 // 3. Routes

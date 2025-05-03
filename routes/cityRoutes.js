@@ -368,20 +368,28 @@ router.get('/monthly-results', async (req, res) => {
 
 // Get yearly results for a specific city
 // Get yearly results by city name
+
 router.get('/yearly-results/:cityName', async (req, res) => {
     try {
-        const { cityName } = req.params;
+        // Convert hyphens back to spaces in city name (e.g., "shri-ganesh" => "shri ganesh")
+        let { cityName } = req.params;
+        cityName = cityName.replace(/-/g, ' ');
+
         const year = req.query.year || new Date().getFullYear();
 
-        // Validate city exists (case-insensitive search)
+        // Validate city exists (case-insensitive search with trimmed whitespace)
         const city = await City.findOne({
-            name: { $regex: new RegExp(`^${cityName}$`, 'i') }
+            name: {
+                $regex: new RegExp(`^${cityName.trim()}$`, 'i')
+            }
         });
 
         if (!city) {
             return res.status(404).json({
                 success: false,
-                message: 'City not found'
+                message: 'City not found',
+                receivedCity: cityName,
+                suggestion: 'Check for typos or verify the city exists'
             });
         }
 
@@ -396,7 +404,7 @@ router.get('/yearly-results/:cityName', async (req, res) => {
                 $gte: startDate,
                 $lte: endDate
             }
-        });
+        }).sort({ date: 1 }); // Sort by date ascending
 
         // Create a map: month -> day -> number
         const resultsMap = Array(12).fill().map(() => ({}));
@@ -407,12 +415,17 @@ router.get('/yearly-results/:cityName', async (req, res) => {
             resultsMap[month][day] = result.number;
         });
 
-        // Prepare response data
+        // Prepare response data with properly formatted city name
         const responseData = {
-            city: city.name,
+            city: city.name, // Returns the properly capitalized name from DB
+            formattedCity: cityName.toLowerCase().replace(/\s+/g, '-'), // For frontend reference
             year: parseInt(year),
             months: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
-            daysInMonths: [31, (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+            daysInMonths: [
+                31,
+                (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28,
+                31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+            ],
             data: resultsMap
         };
 
@@ -422,10 +435,11 @@ router.get('/yearly-results/:cityName', async (req, res) => {
         });
 
     } catch (error) {
+        console.error('Yearly results error:', error);
         res.status(500).json({
             success: false,
-            message: 'Server error',
-            error: error.message
+            message: 'Server error while processing yearly results',
+            error: process.env.NODE_ENV === 'development' ? error.message : undefined
         });
     }
 });
