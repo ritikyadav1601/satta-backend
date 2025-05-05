@@ -15,6 +15,10 @@ const corsOptions = {
     origin: [
         'http://a4satta.com',
         'https://a4satta.com',
+        'http://www.a4satta.com',
+        'https://www.a4satta.com',
+        'http://a4satta.in',
+        'https://a4satta.in',
         'http://www.a4satta.in',
         'https://www.a4satta.in',
     ],
