@@ -4,6 +4,7 @@ import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import errorHandler from './utils/errorHandler.js';
 import cityRouter from './routes/cityRoutes.js';
+import { getSectionById, initializeSections, updateSection } from './controllers/order.js';
 const app = express();
 
 // 1. Connect to database
@@ -22,12 +23,16 @@ const corsOptions = {
     credentials: true
 };
 
-app.use(cors());
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // 3. Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/cities/', cityRouter);
+
+app.get("/api/timing-sections", getSectionById);
+
+app.put("/api/timing-sections/:id", updateSection);
 
 app.get('/', (req, res) => {
     return res.status(200).send("Server is working fine.");
@@ -35,5 +40,5 @@ app.get('/', (req, res) => {
 
 // 4. Error handling
 app.use(errorHandler);
-
+initializeSections();
 export default app;

@@ -1,32 +1,20 @@
 import mongoose from 'mongoose';
 
 const timingSectionSchema = new mongoose.Schema({
-    sectionType: {
+    sectionName: {
         type: String,
         required: true,
-        enum: ['timing', 'information'],
+        enum: ['main', 'secondary'],
         unique: true
     },
-    title: {
-        type: String,
-        default: ''
-    },
-    items: {
+    content: {
         type: [String],
         required: true
     },
-    isActive: {
-        type: Boolean,
-        default: true
-    },
-    updatedBy: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+    updatedAt: {
+        type: Date,
+        default: Date.now
     }
-}, {
-    timestamps: true,
-    toJSON: { virtuals: true },
-    toObject: { virtuals: true }
 });
 
-export default mongoose.models.TimingSection || mongoose.model('TimingSection', timingSectionSchema);
+export default mongoose.model('TimingSection', timingSectionSchema);

@@ -188,6 +188,37 @@ router.put('/update-number/:id', async (req, res) => {
         });
     }
 });
+router.delete('/delete-number/:id', async (req, res) => {
+    try {
+        const revelationId = req.params.id;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const deletedRevelation = await DailyNumber.findOneAndDelete({
+            _id: revelationId,
+            date: { $gte: today }
+        });
+
+        if (!deletedRevelation) {
+            return res.status(404).json({
+                success: false,
+                message: 'Revelation not found or not from today'
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message: 'Number deleted successfully'
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: 'Server error',
+            error: error.message
+        });
+    }
+});
 
 router.get('/result-by-date', async (req, res) => {
     try {
