@@ -1,6 +1,6 @@
 import connectDB from "../config/db.js";
 import DailyNumber from "../models/DailyNumber.js";
-
+import City from '../models/City.js';
 export async function getTodayNumbers(req, res) {
     await connectDB();
 
