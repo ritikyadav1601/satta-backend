@@ -317,9 +317,27 @@ router.get('/results-comparison', async (req, res) => {
                 }
             })
         ]);
+        // Create a map for quick lookup
+        const yesterdayMap = new Map(yesterdayResults.map(r => [r.city.toString(), r.number]));
+        const todayMap = new Map(todayResults.map(r => [r.city.toString(), r.number]));
 
-        // Rest of your existing code...
-    } catch (error) {
+        // Prepare response data
+        const result = cities.map(city => ({
+            id: city._id,
+            name: city.name,
+            time: formatTime(city.revelationTime),
+            yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
+            todayCount: todayMap.get(city._id.toString()),
+            status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
+        }));
+
+        res.status(200).json({
+            success: true,
+            data: result
+        });
+
+    }
+    catch (error) {
         console.error(error);
         res.status(500).json({
             success: false,
@@ -583,3 +601,6 @@ function formatTime(time24) {
 
 
 export default router;
+
+
+
