@@ -156,13 +156,26 @@ router.put('/update-number/:id', async (req, res) => {
     try {
         const { number } = req.body;
         const revelationId = req.params.id;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+
+        // Get current date in IST (UTC+5:30)
+        const now = new Date();
+        const utcNow = now.getTime() + now.getTimezoneOffset() * 60000;
+        const istNow = new Date(utcNow + (5.5 * 3600000));
+        const todayIST = new Date(istNow);
+        todayIST.setHours(0, 0, 0, 0);
+
+        // Convert back to UTC for database query
+        const todayUTCStart = new Date(todayIST.getTime() - (5.5 * 3600000));
+        const todayUTCEnd = new Date(todayUTCStart);
+        todayUTCEnd.setHours(23, 59, 59, 999);
 
         const updatedRevelation = await DailyNumber.findOneAndUpdate(
             {
                 _id: revelationId,
-                date: { $gte: today }
+                date: {
+                    $gte: todayUTCStart,
+                    $lte: todayUTCEnd
+                }
             },
             { number },
             { new: true }
@@ -171,7 +184,7 @@ router.put('/update-number/:id', async (req, res) => {
         if (!updatedRevelation) {
             return res.status(404).json({
                 success: false,
-                message: 'Revelation not found or not from today'
+                message: 'Revelation not found or not from today (IST)'
             });
         }
 
@@ -269,49 +282,45 @@ router.get('/results-comparison', async (req, res) => {
         // Get all active cities sorted by revelationOrder
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Get dates for yesterday and today
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        // Get dates for yesterday and today IN IST (UTC+5:30)
+        const now = new Date();
+        const utcNow = now.getTime() + now.getTimezoneOffset() * 60000;
+        const istNow = new Date(utcNow + (5.5 * 3600000)); // Convert to IST
 
-        const yesterday = new Date(today);
-        yesterday.setDate(yesterday.getDate() - 1);
+        const todayIST = new Date(istNow);
+        todayIST.setHours(0, 0, 0, 0);
+
+        const yesterdayIST = new Date(todayIST);
+        yesterdayIST.setDate(yesterdayIST.getDate() - 1);
+
+        // Convert back to UTC for database query
+        const todayUTCStart = new Date(todayIST.getTime() - (5.5 * 3600000));
+        const todayUTCEnd = new Date(todayUTCStart);
+        todayUTCEnd.setHours(23, 59, 59, 999);
+
+        const yesterdayUTCStart = new Date(yesterdayIST.getTime() - (5.5 * 3600000));
+        const yesterdayUTCEnd = new Date(yesterdayUTCStart);
+        yesterdayUTCEnd.setHours(23, 59, 59, 999);
 
         // Fetch yesterday's and today's results in parallel
         const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
                 date: {
-                    $gte: yesterday,
-                    $lt: today
+                    $gte: yesterdayUTCStart,
+                    $lte: yesterdayUTCEnd
                 }
             }),
             DailyNumber.find({
                 date: {
-                    $gte: today
+                    $gte: todayUTCStart,
+                    $lte: todayUTCEnd
                 }
             })
         ]);
 
-        // Create a map for quick lookup
-        const yesterdayMap = new Map(yesterdayResults.map(r => [r.city.toString(), r.number]));
-        const todayMap = new Map(todayResults.map(r => [r.city.toString(), r.number]));
-
-        // Prepare response data
-        const result = cities.map(city => ({
-            id: city._id,
-            name: city.name,
-            time: formatTime(city.revelationTime),
-            yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
-            todayCount: todayMap.get(city._id.toString()),
-            status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
-        }));
-
-        res.status(200).json({
-            success: true,
-            data: result
-        });
-
+        // Rest of your existing code...
     } catch (error) {
-        console.log(error, "______")
+        console.error(error);
         res.status(500).json({
             success: false,
             message: 'Server error',
@@ -319,7 +328,6 @@ router.get('/results-comparison', async (req, res) => {
         });
     }
 });
-
 // Get current month's results for all cities
 router.get('/monthly-results', async (req, res) => {
     try {
