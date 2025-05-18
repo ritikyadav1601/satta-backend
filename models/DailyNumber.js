@@ -20,13 +20,6 @@ const revelationSchema = new mongoose.Schema({
     },
     revealedAt: {
         type: Date,
-        // default: function () {
-        //     // Calculate based on city's revelation time
-        //     const [hours, minutes] = this.parent().city.revelationTime.split(':');
-        //     const revealDate = new Date(this.date);
-        //     revealDate.setHours(parseInt(hours), parseInt(minutes));
-        //     return revealDate;
-        // }
     }
 }, { timestamps: true });
 

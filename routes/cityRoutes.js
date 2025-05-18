@@ -64,6 +64,7 @@ router.get('/', async (req, res) => {
     }
 });
 
+// delete the city
 router.delete('/:id', async (req, res) => {
     try {
         const cityId = req.params.id;
@@ -231,12 +232,21 @@ router.get('/result-by-date', async (req, res) => {
             });
         }
 
-        const startDate = new Date(date);
-        startDate.setHours(0, 0, 0, 0);
-        const endDate = new Date(startDate);
-        endDate.setHours(23, 59, 59, 999);
+        // Convert input date to IST day range in UTC
+        const [year, month, day] = date.split('-').map(Number);
+        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
 
-        // Find all results for the specified date
+        // Create start of day in IST (00:00:00)
+        const istStart = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+
+        // Create end of day in IST (23:59:59.999)
+        const istEnd = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+
+        // Convert to UTC for querying
+        const startDate = new Date(istStart.getTime() - istOffset);
+        const endDate = new Date(istEnd.getTime() - istOffset);
+
+        // Find all results for the specified IST date
         const results = await DailyNumber.find({
             date: {
                 $gte: startDate,
@@ -255,6 +265,7 @@ router.get('/result-by-date', async (req, res) => {
         res.status(200).json(filteredResults);
 
     } catch (error) {
+        console.error('Error in result-by-date:', error);
         res.status(500).json({
             success: false,
             message: 'Server error',
@@ -266,42 +277,67 @@ router.get('/result-by-date', async (req, res) => {
 // ------ get today and yesterday results
 router.get('/results-comparison', async (req, res) => {
     try {
-        // Get all active cities sorted by revelationOrder
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Get dates for yesterday and today
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        // Get current time in UTC and convert to IST
+        const nowUTC = new Date();
+        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
 
-        const yesterday = new Date(today);
-        yesterday.setDate(yesterday.getDate() - 1);
+        // Calculate IST day boundaries (00:00 to 23:59 IST)
+        const istNow = new Date(nowUTC.getTime() + istOffset);
 
-        // Fetch yesterday's and today's results in parallel
+        // Today's start in IST (00:00:00)
+        const todayISTStart = new Date(istNow);
+        todayISTStart.setUTCHours(0, 0, 0, 0);
+
+        // Today's end in IST (23:59:59.999)
+        const todayISTEnd = new Date(todayISTStart);
+        todayISTEnd.setUTCHours(23, 59, 59, 999);
+
+        // Convert IST boundaries to UTC for query
+        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
+        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
+
+        // Yesterday's boundaries (same time range but previous day)
+        const yesterdayUTCStart = new Date(todayUTCStart.getTime() - 86400000);
+        const yesterdayUTCEnd = new Date(todayUTCEnd.getTime() - 86400000);
+
+        // Fetch results for both days in parallel
         const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
                 date: {
-                    $gte: yesterday,
-                    $lt: today
+                    $gte: yesterdayUTCStart,
+                    $lte: yesterdayUTCEnd
                 }
-            }),
+            }).populate('city'),
             DailyNumber.find({
                 date: {
-                    $gte: today
+                    $gte: todayUTCStart,
+                    $lte: todayUTCEnd
                 }
-            })
+            }).populate('city')
         ]);
 
-        // Create a map for quick lookup
-        const yesterdayMap = new Map(yesterdayResults.map(r => [r.city.toString(), r.number]));
-        const todayMap = new Map(todayResults.map(r => [r.city.toString(), r.number]));
+        // Helper function to convert 24-hour time to 12-hour format with AM/PM
+        const formatTime12Hour = (time24) => {
+            const [hours, minutes] = time24.split(':');
+            const hour = parseInt(hours);
+            const ampm = hour >= 12 ? 'PM' : 'AM';
+            const hour12 = hour % 12 || 12; // Convert 0 to 12 for 12AM
+            return `${hour12}:${minutes} ${ampm}`;
+        };
 
-        // Prepare response data
+        // Create lookup maps for quick access
+        const yesterdayMap = new Map(yesterdayResults.map(r => [r.city._id.toString(), r.number]));
+        const todayMap = new Map(todayResults.map(r => [r.city._id.toString(), r.number]));
+
+        // Prepare response data with 12-hour formatted time
         const result = cities.map(city => ({
             id: city._id,
             name: city.name,
-            time: formatTime(city.revelationTime),
+            time: formatTime12Hour(city.revelationTime), // Convert to 12-hour format
             yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
-            todayCount: todayMap.get(city._id.toString()),
+            todayCount: todayMap.get(city._id.toString()) || '-',
             status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
         }));
 
@@ -311,7 +347,7 @@ router.get('/results-comparison', async (req, res) => {
         });
 
     } catch (error) {
-        console.log(error, "______")
+        console.error("Results comparison error:", error);
         res.status(500).json({
             success: false,
             message: 'Server error',
