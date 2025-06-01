@@ -96,40 +96,53 @@ export const updateSection = async (req, res) => {
 
 export const initializeSections = async () => {
     try {
-        // Check if main section exists
-        const mainSection = await TimingSection.findOne({ sectionName: 'main' });
-        const secondarySection = await TimingSection.findOne({ sectionName: 'secondary' });
+        // Check if all sections exist
+        const sections = await TimingSection.find();
+        const existingSections = sections.map(s => s.sectionName);
 
-        if (!mainSection) {
-            await TimingSection.create({
+        const sectionDefinitions = [
+            {
                 sectionName: 'main',
                 content: [
                     "👉 सीधे सट्टा कंपनी का No 1 खाईवाल-- ",
                     "♕♕ RAMAN BHAI KHAIWAL ♕♕",
                     "⏰शिव गंगा ------------------ 12:15",
                 ]
-            });
-            console.log('Main section initialized');
-        } else {
-            console.log('Main section already exists');
-        }
-
-        if (!secondarySection) {
-            await TimingSection.create({
+            },
+            {
                 sectionName: 'secondary',
                 content: [
                     "🙏🏿नमस्कार साथियो 🙏🏿 ",
                     "अपनी गेम का रिजल्ट हमारी web साइट पर लगवाने के लिए संपर्क करें।",
-
                 ]
-            });
-            console.log('Secondary section initialized');
-        } else {
-            console.log('Secondary section already exists');
+            },
+            {
+                sectionName: 'tertiary',
+                content: [
+                    "Tertiary section content line 1",
+                    "Tertiary section content line 2",
+                ]
+            },
+            {
+                sectionName: 'quaternary',
+                content: [
+                    "Quaternary section content line 1",
+                    "Quaternary section content line 2",
+                ]
+            }
+        ];
+
+        for (const definition of sectionDefinitions) {
+            if (!existingSections.includes(definition.sectionName)) {
+                await TimingSection.create(definition);
+                console.log(`${definition.sectionName} section initialized`);
+            } else {
+                console.log(`${definition.sectionName} section already exists`);
+            }
         }
 
     } catch (error) {
         console.error('Error initializing sections:', error);
-        throw error; // Re-throw the error to handle it in the calling function
+        throw error;
     }
 };

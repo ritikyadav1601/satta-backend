@@ -4,7 +4,8 @@ const timingSectionSchema = new mongoose.Schema({
     sectionName: {
         type: String,
         required: true,
-        enum: ['main', 'secondary'],
+        enum: ['main', 'secondary', 'tertiary', 'quaternary'
+        ],
         unique: true
     },
     content: {

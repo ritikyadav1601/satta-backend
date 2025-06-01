@@ -336,8 +336,8 @@ router.get('/results-comparison', async (req, res) => {
             id: city._id,
             name: city.name,
             time: formatTime12Hour(city.revelationTime), // Convert to 12-hour format
-            yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
-            todayCount: todayMap.get(city._id.toString()) || '-',
+            yesterdayCount: yesterdayMap.has(city._id.toString()) ? yesterdayMap.get(city._id.toString()) : '-',
+            todayCount: todayMap.has(city._id.toString()) ? todayMap.get(city._id.toString()) : '-',
             status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
         }));
 
@@ -355,7 +355,6 @@ router.get('/results-comparison', async (req, res) => {
         });
     }
 });
-
 // Get current month's results for all cities
 router.get('/monthly-results', async (req, res) => {
     try {
@@ -413,7 +412,7 @@ router.get('/monthly-results', async (req, res) => {
                     date,
                     values: cities.map(city => ({
                         cityId: city._id,
-                        value: dayResults.get(city._id.toString()) || '-'
+                        value: dayResults.has(city._id.toString()) ? dayResults.get(city._id.toString()) : '-'
                     }))
                 };
             })
@@ -432,7 +431,6 @@ router.get('/monthly-results', async (req, res) => {
         });
     }
 });
-
 // Get yearly results for a specific city
 // Get yearly results by city name
 
@@ -479,7 +477,7 @@ router.get('/yearly-results/:cityName', async (req, res) => {
         results.forEach(result => {
             const month = result.date.getMonth();
             const day = result.date.getDate();
-            resultsMap[month][day] = result.number;
+            resultsMap[month][day] = result.number !== undefined ? result.number : null;
         });
 
         // Prepare response data with properly formatted city name
