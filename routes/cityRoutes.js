@@ -284,25 +284,23 @@ router.get('/results-comparison', async (req, res) => {
         const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
         const istNow = new Date(nowUTC.getTime() + istOffset);
 
-        // Calculate IST date boundaries (00:00 to 23:59 IST)
+        // Calculate today's boundaries in IST (00:00 to 23:59 IST)
         const todayISTStart = new Date(istNow);
-        todayISTStart.setUTCHours(0, 0, 0, 0); // Start of day in IST
+        todayISTStart.setUTCHours(0, 0, 0, 0);
 
         const todayISTEnd = new Date(todayISTStart);
-        todayISTEnd.setUTCHours(23, 59, 59, 999); // End of day in IST
+        todayISTEnd.setUTCHours(23, 59, 59, 999);
 
-        // Convert IST boundaries to UTC for MongoDB query
-        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
-        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
-
-        // Yesterday's boundaries in IST
+        // Calculate yesterday's boundaries in IST (previous calendar day in India)
         const yesterdayISTStart = new Date(todayISTStart);
         yesterdayISTStart.setUTCDate(yesterdayISTStart.getUTCDate() - 1);
 
         const yesterdayISTEnd = new Date(todayISTEnd);
         yesterdayISTEnd.setUTCDate(yesterdayISTEnd.getUTCDate() - 1);
 
-        // Convert yesterday's boundaries to UTC
+        // Convert IST boundaries to UTC for MongoDB query
+        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
+        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
         const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - istOffset);
         const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - istOffset);
 
