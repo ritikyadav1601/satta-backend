@@ -279,32 +279,34 @@ router.get('/results-comparison', async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Get current time in Indian Standard Time (IST)
-        const nowUTC = new Date();
-        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
-        const istNow = new Date(nowUTC.getTime() + istOffset);
+        // Get current time in IST using timezone string
+        const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
 
-        // Calculate today's boundaries in IST (00:00 to 23:59 IST)
-        const todayISTStart = new Date(istNow);
-        todayISTStart.setUTCHours(0, 0, 0, 0);
+        // Get today's date in IST (no time)
+        const istToday = new Date(nowIST);
+        istToday.setHours(0, 0, 0, 0);
 
-        const todayISTEnd = new Date(todayISTStart);
-        todayISTEnd.setUTCHours(23, 59, 59, 999);
+        // Get yesterday's date in IST (no time)
+        const istYesterday = new Date(istToday);
+        istYesterday.setDate(istYesterday.getDate() - 1);
 
-        // Calculate yesterday's boundaries in IST (previous calendar day in India)
-        const yesterdayISTStart = new Date(todayISTStart);
-        yesterdayISTStart.setUTCDate(yesterdayISTStart.getUTCDate() - 1);
+        // Define start and end times for today IST
+        const todayISTStart = new Date(istToday);
+        const todayISTEnd = new Date(istToday);
+        todayISTEnd.setHours(23, 59, 59, 999);
 
-        const yesterdayISTEnd = new Date(todayISTEnd);
-        yesterdayISTEnd.setUTCDate(yesterdayISTEnd.getUTCDate() - 1);
+        // Define start and end times for yesterday IST
+        const yesterdayISTStart = new Date(istYesterday);
+        const yesterdayISTEnd = new Date(istYesterday);
+        yesterdayISTEnd.setHours(23, 59, 59, 999);
 
-        // Convert IST boundaries to UTC for MongoDB query
-        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
-        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
-        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - istOffset);
-        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - istOffset);
+        // Convert IST times to UTC for MongoDB (because MongoDB stores dates in UTC)
+        const todayUTCStart = new Date(todayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
+        const todayUTCEnd = new Date(todayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
+        const yesterdayUTCStart = new Date(yesterdayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
+        const yesterdayUTCEnd = new Date(yesterdayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
 
-        // Fetch results for both days in parallel
+        // Fetch results
         const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
                 date: {
@@ -320,7 +322,6 @@ router.get('/results-comparison', async (req, res) => {
             }).populate('city')
         ]);
 
-        // Helper function to convert 24-hour time to 12-hour format with AM/PM
         const formatTime12Hour = (time24) => {
             const [hours, minutes] = time24.split(':');
             const hour = parseInt(hours);
@@ -329,17 +330,17 @@ router.get('/results-comparison', async (req, res) => {
             return `${hour12}:${minutes} ${ampm}`;
         };
 
-        // Create lookup maps for quick access
         const yesterdayMap = new Map(yesterdayResults.map(r => [r.city._id.toString(), r.number]));
         const todayMap = new Map(todayResults.map(r => [r.city._id.toString(), r.number]));
 
-        // Prepare response data
         const result = cities.map(city => {
-            // Special case for Gali - check if we're past its revelation time today
             if (city.name.toLowerCase() === 'gali') {
                 const [galiHour, galiMinute] = city.revelationTime.split(':').map(Number);
-                const isGaliDeclared = istNow.getUTCHours() > galiHour ||
-                    (istNow.getUTCHours() === galiHour && istNow.getUTCMinutes() >= galiMinute);
+
+                const istHour = nowIST.getHours();
+                const istMinute = nowIST.getMinutes();
+
+                const isGaliDeclared = istHour > galiHour || (istHour === galiHour && istMinute >= galiMinute);
 
                 return {
                     id: city._id,
