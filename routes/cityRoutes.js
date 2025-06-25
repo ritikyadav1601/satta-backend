@@ -279,28 +279,32 @@ router.get('/results-comparison', async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Get current time in UTC and convert to IST
+        // Get current time in Indian Standard Time (IST)
         const nowUTC = new Date();
         const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
-
-        // Calculate IST day boundaries (00:00 to 23:59 IST)
         const istNow = new Date(nowUTC.getTime() + istOffset);
 
-        // Today's start in IST (00:00:00)
+        // Calculate IST date boundaries (00:00 to 23:59 IST)
         const todayISTStart = new Date(istNow);
-        todayISTStart.setUTCHours(0, 0, 0, 0);
+        todayISTStart.setUTCHours(0, 0, 0, 0); // Start of day in IST
 
-        // Today's end in IST (23:59:59.999)
         const todayISTEnd = new Date(todayISTStart);
-        todayISTEnd.setUTCHours(23, 59, 59, 999);
+        todayISTEnd.setUTCHours(23, 59, 59, 999); // End of day in IST
 
-        // Convert IST boundaries to UTC for query
+        // Convert IST boundaries to UTC for MongoDB query
         const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
         const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
 
-        // Yesterday's boundaries (same time range but previous day)
-        const yesterdayUTCStart = new Date(todayUTCStart.getTime() - 86400000);
-        const yesterdayUTCEnd = new Date(todayUTCEnd.getTime() - 86400000);
+        // Yesterday's boundaries in IST
+        const yesterdayISTStart = new Date(todayISTStart);
+        yesterdayISTStart.setUTCDate(yesterdayISTStart.getUTCDate() - 1);
+
+        const yesterdayISTEnd = new Date(todayISTEnd);
+        yesterdayISTEnd.setUTCDate(yesterdayISTEnd.getUTCDate() - 1);
+
+        // Convert yesterday's boundaries to UTC
+        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - istOffset);
+        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - istOffset);
 
         // Fetch results for both days in parallel
         const [yesterdayResults, todayResults] = await Promise.all([
@@ -323,7 +327,7 @@ router.get('/results-comparison', async (req, res) => {
             const [hours, minutes] = time24.split(':');
             const hour = parseInt(hours);
             const ampm = hour >= 12 ? 'PM' : 'AM';
-            const hour12 = hour % 12 || 12; // Convert 0 to 12 for 12AM
+            const hour12 = hour % 12 || 12;
             return `${hour12}:${minutes} ${ampm}`;
         };
 
@@ -331,15 +335,33 @@ router.get('/results-comparison', async (req, res) => {
         const yesterdayMap = new Map(yesterdayResults.map(r => [r.city._id.toString(), r.number]));
         const todayMap = new Map(todayResults.map(r => [r.city._id.toString(), r.number]));
 
-        // Prepare response data with 12-hour formatted time
-        const result = cities.map(city => ({
-            id: city._id,
-            name: city.name,
-            time: formatTime12Hour(city.revelationTime), // Convert to 12-hour format
-            yesterdayCount: yesterdayMap.has(city._id.toString()) ? yesterdayMap.get(city._id.toString()) : '-',
-            todayCount: todayMap.has(city._id.toString()) ? todayMap.get(city._id.toString()) : '-',
-            status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
-        }));
+        // Prepare response data
+        const result = cities.map(city => {
+            // Special case for Gali - check if we're past its revelation time today
+            if (city.name.toLowerCase() === 'gali') {
+                const [galiHour, galiMinute] = city.revelationTime.split(':').map(Number);
+                const isGaliDeclared = istNow.getUTCHours() > galiHour ||
+                    (istNow.getUTCHours() === galiHour && istNow.getUTCMinutes() >= galiMinute);
+
+                return {
+                    id: city._id,
+                    name: city.name,
+                    time: formatTime12Hour(city.revelationTime),
+                    yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
+                    todayCount: isGaliDeclared ? (todayMap.get(city._id.toString()) || '-') : '-',
+                    status: isGaliDeclared ? (todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT') : 'WAIT'
+                };
+            }
+
+            return {
+                id: city._id,
+                name: city.name,
+                time: formatTime12Hour(city.revelationTime),
+                yesterdayCount: yesterdayMap.get(city._id.toString()) || '-',
+                todayCount: todayMap.get(city._id.toString()) || '-',
+                status: todayMap.has(city._id.toString()) ? 'DECLARED' : 'WAIT'
+            };
+        });
 
         res.status(200).json({
             success: true,
