@@ -1,33 +1,31 @@
 import connectDB from "../config/db.js";
 import DailyNumber from "../models/DailyNumber.js";
 
+// ✅ IST-aware Day Range Function (fixed)
 function getISTDayRange() {
-    const now = new Date();
-    const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
+    // Get current date/time in IST
+    const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
 
-    // Get current time in IST
-    const istNow = new Date(now.getTime() + istOffset);
+    // Start of IST day (00:00:00.000 IST)
+    const istStart = new Date(nowIST);
+    istStart.setHours(0, 0, 0, 0);
 
-    // Set to start of day in IST (00:00:00)
-    const istStart = new Date(istNow);
-    istStart.setUTCHours(0, 0, 0, 0);
-
-    // Set to end of day in IST (23:59:59.999)
+    // End of IST day (23:59:59.999 IST)
     const istEnd = new Date(istStart);
-    istEnd.setUTCHours(23, 59, 59, 999);
+    istEnd.setHours(23, 59, 59, 999);
 
-    // Convert back to UTC for querying
-    return {
-        start: new Date(istStart.getTime() - istOffset),
-        end: new Date(istEnd.getTime() - istOffset)
-    };
+    // Convert IST times to UTC for MongoDB
+    const startUTC = new Date(istStart.toLocaleString("en-US", { timeZone: "UTC" }));
+    const endUTC = new Date(istEnd.toLocaleString("en-US", { timeZone: "UTC" }));
+
+    return { start: startUTC, end: endUTC };
 }
 
+// ✅ GET Today's Numbers (IST-based)
 export async function getTodayNumbers(req, res) {
     await connectDB();
 
     try {
-        // Get today's date range in UTC for IST timezone
         const { start, end } = getISTDayRange();
 
         const revelations = await DailyNumber.find({
@@ -39,11 +37,12 @@ export async function getTodayNumbers(req, res) {
 
         res.status(200).json(revelations);
     } catch (error) {
-        console.error('Error fetching today\'s revelations:', error);
+        console.error("Error fetching today's revelations:", error);
         res.status(500).json({ message: 'Error fetching today\'s revelations' });
     }
 }
 
+// ✅ POST New Number (with IST day check)
 export async function addNewNumber(req, res) {
     await connectDB();
 
@@ -53,25 +52,11 @@ export async function addNewNumber(req, res) {
 
     try {
         const { cityId, number } = req.body;
-        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
 
-        // Get current IST date boundaries
-        const nowUTC = new Date();
-        const istNow = new Date(nowUTC.getTime() + istOffset);
+        // Get correct IST-based UTC boundaries
+        const { start: todayUTCStart, end: todayUTCEnd } = getISTDayRange();
 
-        // Start of today in IST (00:00:00)
-        const todayISTStart = new Date(istNow);
-        todayISTStart.setUTCHours(0, 0, 0, 0);
-
-        // End of today in IST (23:59:59.999)
-        const todayISTEnd = new Date(todayISTStart);
-        todayISTEnd.setUTCHours(23, 59, 59, 999);
-
-        // Convert to UTC for query
-        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
-        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
-
-        // Check if revelation already exists for today (IST)
+        // Check if a number already exists for today (IST day in UTC)
         const exists = await DailyNumber.findOne({
             city: cityId,
             date: {
@@ -84,11 +69,11 @@ export async function addNewNumber(req, res) {
             return res.status(400).json({ message: 'Revelation already exists for today' });
         }
 
-        // Create new revelation with current time (stored as UTC)
+        // Create new revelation (stored as UTC timestamp automatically)
         const newRevelation = await DailyNumber.create({
             city: cityId,
             number,
-            date: new Date() // Will be stored in UTC
+            date: new Date() // stored in UTC
         });
 
         res.status(201).json(newRevelation);

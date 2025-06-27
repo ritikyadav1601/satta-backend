@@ -232,29 +232,32 @@ router.get('/result-by-date', async (req, res) => {
             });
         }
 
-        // Convert input date to IST day range in UTC
         const [year, month, day] = date.split('-').map(Number);
-        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
 
-        // Create start of day in IST (00:00:00)
-        const istStart = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+        // 🔄 Create a Date object for the start of the day in IST
+        const istDateStart = new Date(
+            new Date(`${year}-${month}-${day}T00:00:00`).toLocaleString("en-US", {
+                timeZone: "Asia/Kolkata"
+            })
+        );
 
-        // Create end of day in IST (23:59:59.999)
-        const istEnd = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+        // End of the day in IST
+        const istDateEnd = new Date(istDateStart);
+        istDateEnd.setHours(23, 59, 59, 999);
 
-        // Convert to UTC for querying
-        const startDate = new Date(istStart.getTime() - istOffset);
-        const endDate = new Date(istEnd.getTime() - istOffset);
+        // 🔄 Convert to UTC for MongoDB query
+        const utcStart = new Date(istDateStart.toLocaleString("en-US", { timeZone: "UTC" }));
+        const utcEnd = new Date(istDateEnd.toLocaleString("en-US", { timeZone: "UTC" }));
 
-        // Find all results for the specified IST date
+        // 🔍 Query for results within UTC range
         const results = await DailyNumber.find({
             date: {
-                $gte: startDate,
-                $lte: endDate
+                $gte: utcStart,
+                $lte: utcEnd
             }
         }).populate('city');
 
-        // If city parameter is provided, filter results (case-insensitive)
+        // Optional city filter (case-insensitive)
         let filteredResults = results;
         if (city) {
             filteredResults = results.filter(r =>
@@ -263,7 +266,6 @@ router.get('/result-by-date', async (req, res) => {
         }
 
         res.status(200).json(filteredResults);
-
     } catch (error) {
         console.error('Error in result-by-date:', error);
         res.status(500).json({
@@ -273,6 +275,7 @@ router.get('/result-by-date', async (req, res) => {
         });
     }
 });
+
 
 // ------ get today and yesterday results
 router.get('/results-comparison', async (req, res) => {
