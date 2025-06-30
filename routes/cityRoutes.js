@@ -279,10 +279,10 @@ router.get('/results-comparison', async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Current IST time
+        // Get current time in IST
         const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
 
-        // Start and end of IST today
+        // Get today and yesterday boundaries in IST
         const istToday = new Date(nowIST);
         istToday.setHours(0, 0, 0, 0);
 
@@ -297,13 +297,13 @@ router.get('/results-comparison', async (req, res) => {
         const yesterdayISTEnd = new Date(istYesterday);
         yesterdayISTEnd.setHours(23, 59, 59, 999);
 
-        // Convert to UTC for MongoDB
+        // Convert to UTC
         const todayUTCStart = new Date(todayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
         const todayUTCEnd = new Date(todayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
         const yesterdayUTCStart = new Date(yesterdayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
         const yesterdayUTCEnd = new Date(yesterdayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
 
-        // Fetch numbers
+        // Fetch results
         const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
                 date: {
@@ -319,7 +319,7 @@ router.get('/results-comparison', async (req, res) => {
             }).populate('city')
         ]);
 
-        // Format time
+        // Format to 12-hour time
         const formatTime12Hour = (time24) => {
             const [hours, minutes] = time24.split(':');
             const hour = parseInt(hours);
@@ -328,27 +328,31 @@ router.get('/results-comparison', async (req, res) => {
             return `${hour12}:${minutes} ${ampm}`;
         };
 
+        // Maps for quick lookup
         const yesterdayMap = new Map(yesterdayResults.map(r => [r.city._id.toString(), r.number]));
         const todayMap = new Map(todayResults.map(r => [r.city._id.toString(), r.number]));
 
+        // Final result
         const result = cities.map(city => {
             const cityId = city._id.toString();
-
             const [revHour, revMin] = city.revelationTime.split(':').map(Number);
-            const revealTime = new Date(nowIST);
-            revealTime.setHours(revHour, revMin, 0, 0);
 
-            const isDeclared = nowIST >= revealTime;
-            const todayNumber = todayMap.get(cityId);
-            const yesterdayNumber = yesterdayMap.get(cityId);
+            // Create today's revelation DateTime in IST
+            const cityRevealIST = new Date(nowIST);
+            cityRevealIST.setHours(revHour, revMin, 0, 0);
+
+            const isDeclared = nowIST >= cityRevealIST;
+
+            const yesterdayNumber = yesterdayMap.get(cityId) || '-';
+            const todayNumber = todayMap.get(cityId) || '-';
 
             return {
                 id: city._id,
                 name: city.name,
                 time: formatTime12Hour(city.revelationTime),
-                yesterdayCount: yesterdayNumber || '-',
-                todayCount: isDeclared ? (todayNumber || '-') : '-',
-                status: isDeclared ? (todayNumber ? 'DECLARED' : 'WAIT') : 'WAIT'
+                yesterdayCount: yesterdayNumber,
+                todayCount: isDeclared ? todayNumber : '-',
+                status: isDeclared ? (todayMap.has(cityId) ? 'DECLARED' : 'WAIT') : 'WAIT'
             };
         });
 
@@ -366,6 +370,7 @@ router.get('/results-comparison', async (req, res) => {
         });
     }
 });
+
 
 // Get current month's results for all cities
 router.get('/monthly-results', async (req, res) => {
