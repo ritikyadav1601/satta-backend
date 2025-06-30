@@ -329,7 +329,7 @@ router.get('/results-comparison', async (req, res) => {
         yesterdayResults.forEach(r => yesterdayMap.set(r.city._id.toString(), r.number));
         todayResults.forEach(r => todayMap.set(r.city._id.toString(), r.number));
 
-        // Prepare response data with proper time handling
+        // Prepare response data
         const result = cities.map(city => {
             const cityId = city._id.toString();
             const [revHour, revMin] = city.revelationTime.split(':').map(Number);
@@ -341,33 +341,35 @@ router.get('/results-comparison', async (req, res) => {
             // Check if today's revelation time has passed in IST
             const isRevealTimePassed = nowIST >= revealTimeIST;
 
-            // For cities with late-night revelation times (like Gali)
-            const isLateNightCity = revHour >= 21; // 9 PM or later
+            // For cities with late-night revelation times (10 PM or later)
+            const isLateNightCity = revHour >= 22; // 10 PM or later
 
             let yesterdayCount = yesterdayMap.get(cityId) || '-';
             let todayCount = todayMap.get(cityId) || '-';
             let status = 'WAIT';
 
-            // Special handling for late-night cities
             if (isLateNightCity) {
-                // If we're before revelation time today, show yesterday's result as today's
-                if (!isRevealTimePassed) {
-                    todayCount = yesterdayMap.get(cityId) || '-';
-                    yesterdayCount = '-';
+                // After revelation time: show normally
+                if (isRevealTimePassed) {
                     status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
                 }
-                // After revelation time, show today's result normally
+                // Before revelation time: show yesterday as yesterday, today as not available
                 else {
-                    todayCount = todayMap.get(cityId) || '-';
+                    // Show actual yesterday result
                     yesterdayCount = yesterdayMap.get(cityId) || '-';
-                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
+                    // Don't show today's result yet
+                    todayCount = '-';
+                    status = 'WAIT';
                 }
-            }
-            // Regular cities
-            else {
-                todayCount = isRevealTimePassed ? (todayMap.get(cityId) || '-') : '-';
-                yesterdayCount = yesterdayMap.get(cityId) || '-';
-                status = (isRevealTimePassed && todayCount !== '-') ? 'DECLARED' : 'WAIT';
+            } else {
+                // For non-late-night cities
+                if (isRevealTimePassed) {
+                    todayCount = todayMap.get(cityId) || '-';
+                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
+                } else {
+                    todayCount = '-';
+                    status = 'WAIT';
+                }
             }
 
             return {
@@ -394,7 +396,6 @@ router.get('/results-comparison', async (req, res) => {
         });
     }
 });
-
 
 
 // Get current month's results for all cities
