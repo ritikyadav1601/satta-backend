@@ -18,6 +18,7 @@ function getISTDayRange() {
     const startUTC = new Date(istStart.toLocaleString("en-US", { timeZone: "UTC" }));
     const endUTC = new Date(istEnd.toLocaleString("en-US", { timeZone: "UTC" }));
 
+
     return { start: startUTC, end: endUTC };
 }
 
