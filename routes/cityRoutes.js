@@ -280,47 +280,40 @@ router.get('/results-comparison', async (req, res) => {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
         // Current time in IST
-        const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const nowUTC = new Date();
+        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
+        const nowIST = new Date(nowUTC.getTime() + istOffset);
 
-        // IST today and yesterday
-        const istToday = new Date(nowIST);
-        istToday.setHours(0, 0, 0, 0);
+        // Calculate IST date boundaries
+        const todayISTStart = new Date(nowIST);
+        todayISTStart.setUTCHours(0, 0, 0, 0);
 
-        const istYesterday = new Date(istToday);
-        istYesterday.setDate(istYesterday.getDate() - 1);
+        const todayISTEnd = new Date(todayISTStart);
+        todayISTEnd.setUTCHours(23, 59, 59, 999);
 
-        // Define time ranges in IST
-        const todayISTStart = new Date(istToday);
-        const todayISTEnd = new Date(istToday);
-        todayISTEnd.setHours(23, 59, 59, 999);
+        const yesterdayISTStart = new Date(todayISTStart);
+        yesterdayISTStart.setUTCDate(yesterdayISTStart.getUTCDate() - 1);
 
-        const yesterdayISTStart = new Date(istYesterday);
-        const yesterdayISTEnd = new Date(istYesterday);
-        yesterdayISTEnd.setHours(23, 59, 59, 999);
+        const yesterdayISTEnd = new Date(todayISTEnd);
+        yesterdayISTEnd.setUTCDate(yesterdayISTEnd.getUTCDate() - 1);
 
-        // Convert to UTC for DB
-        const todayUTCStart = new Date(todayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
-        const todayUTCEnd = new Date(todayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
-        const yesterdayUTCStart = new Date(yesterdayISTStart.toLocaleString("en-US", { timeZone: "UTC" }));
-        const yesterdayUTCEnd = new Date(yesterdayISTEnd.toLocaleString("en-US", { timeZone: "UTC" }));
+        // Convert to UTC for DB queries
+        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
+        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
+        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - istOffset);
+        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - istOffset);
 
         // Fetch results
-        const [rawYesterdayResults, rawTodayResults] = await Promise.all([
+        const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
-                date: {
-                    $gte: yesterdayUTCStart,
-                    $lte: yesterdayUTCEnd
-                }
+                date: { $gte: yesterdayUTCStart, $lte: yesterdayUTCEnd }
             }).populate('city'),
             DailyNumber.find({
-                date: {
-                    $gte: todayUTCStart,
-                    $lte: todayUTCEnd
-                }
+                date: { $gte: todayUTCStart, $lte: todayUTCEnd }
             }).populate('city')
         ]);
 
-        // Format 12-hour
+        // Helper to format time
         const formatTime12Hour = (time24) => {
             const [hours, minutes] = time24.split(':');
             const hour = parseInt(hours);
@@ -329,50 +322,61 @@ router.get('/results-comparison', async (req, res) => {
             return `${hour12}:${minutes} ${ampm}`;
         };
 
-        // Build today map
-        const todayMap = new Map();
-        for (const result of rawTodayResults) {
-            todayMap.set(result.city._id.toString(), result.number);
-        }
-
-        // Build yesterday map, but exclude results mistakenly inserted today
+        // Create maps
         const yesterdayMap = new Map();
-        for (const result of rawYesterdayResults) {
-            const cityId = result.city._id.toString();
-            const cityTime = result.city.revelationTime;
-            const [revHour, revMin] = cityTime.split(':').map(Number);
+        const todayMap = new Map();
 
-            // Build today's reveal time in IST for this city
-            const revealTimeIST = new Date(istToday);
-            revealTimeIST.setHours(revHour, revMin, 0, 0);
+        yesterdayResults.forEach(r => yesterdayMap.set(r.city._id.toString(), r.number));
+        todayResults.forEach(r => todayMap.set(r.city._id.toString(), r.number));
 
-            const isRevealTimePassed = nowIST >= revealTimeIST;
-
-            // If today's result exists and we are still before reveal time — then likely that yesterdayMap would include today's number
-            if (todayMap.has(cityId) && !isRevealTimePassed) {
-                // Skip this city’s yesterday result (it's probably today's)
-                continue;
-            }
-
-            yesterdayMap.set(cityId, result.number);
-        }
-
-        // Final results
+        // Prepare response data with proper time handling
         const result = cities.map(city => {
             const cityId = city._id.toString();
             const [revHour, revMin] = city.revelationTime.split(':').map(Number);
 
-            const revealTimeIST = new Date(nowIST);
-            revealTimeIST.setHours(revHour, revMin, 0, 0);
-            const isDeclared = nowIST >= revealTimeIST;
+            // Create revelation time in IST for today
+            const revealTimeIST = new Date(todayISTStart);
+            revealTimeIST.setUTCHours(revHour, revMin, 0, 0);
+
+            // Check if today's revelation time has passed in IST
+            const isRevealTimePassed = nowIST >= revealTimeIST;
+
+            // For cities with late-night revelation times (like Gali)
+            const isLateNightCity = revHour >= 21; // 9 PM or later
+
+            let yesterdayCount = yesterdayMap.get(cityId) || '-';
+            let todayCount = todayMap.get(cityId) || '-';
+            let status = 'WAIT';
+
+            // Special handling for late-night cities
+            if (isLateNightCity) {
+                // If we're before revelation time today, show yesterday's result as today's
+                if (!isRevealTimePassed) {
+                    todayCount = yesterdayMap.get(cityId) || '-';
+                    yesterdayCount = '-';
+                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
+                }
+                // After revelation time, show today's result normally
+                else {
+                    todayCount = todayMap.get(cityId) || '-';
+                    yesterdayCount = yesterdayMap.get(cityId) || '-';
+                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
+                }
+            }
+            // Regular cities
+            else {
+                todayCount = isRevealTimePassed ? (todayMap.get(cityId) || '-') : '-';
+                yesterdayCount = yesterdayMap.get(cityId) || '-';
+                status = (isRevealTimePassed && todayCount !== '-') ? 'DECLARED' : 'WAIT';
+            }
 
             return {
                 id: city._id,
                 name: city.name,
                 time: formatTime12Hour(city.revelationTime),
-                yesterdayCount: yesterdayMap.get(cityId) || '-',
-                todayCount: isDeclared ? (todayMap.get(cityId) || '-') : '-',
-                status: isDeclared ? (todayMap.has(cityId) ? 'DECLARED' : 'WAIT') : 'WAIT'
+                yesterdayCount,
+                todayCount,
+                status
             };
         });
 
