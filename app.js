@@ -13,22 +13,21 @@ connectDB();
 // 2. Middlewares
 const corsOptions = {
     origin: [
+        'http://localhost:3000', // <-- frontend on localhost
         'http://a4satta.com',
         'https://a4satta.com',
         'http://www.a4satta.com',
         'https://www.a4satta.com',
         'http://a4sattakingnews.com',
-        'https://a4sattakingnews.com',
-        'http://a4sattakingnews.com',
-        'https://a4sattakingnews.com',
+        'https://a4sattakingnews.com'
     ],
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true
 };
 
-app.use(cors(corsOptions));
-app.use(express.json());
+app.use(cors());
+app.use(express.json(corsOptions));
 
 // 3. Routes
 app.use('/api/auth', authRoutes);
