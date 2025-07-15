@@ -54,10 +54,10 @@ export async function addNewNumber(req, res) {
     try {
         const { cityId, number } = req.body;
 
-        // Get correct IST-based UTC boundaries
+        // Get IST-based boundaries in UTC
         const { start: todayUTCStart, end: todayUTCEnd } = getISTDayRange();
 
-        // Check if a number already exists for today (IST day in UTC)
+        // Check if a number already exists for today's IST day
         const exists = await DailyNumber.findOne({
             city: cityId,
             date: {
@@ -70,11 +70,14 @@ export async function addNewNumber(req, res) {
             return res.status(400).json({ message: 'Revelation already exists for today' });
         }
 
-        // Create new revelation (stored as UTC timestamp automatically)
+        // Use current IST time, convert to UTC, and store that
+        const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const nowUTC = new Date(nowIST.toLocaleString("en-US", { timeZone: "UTC" }));
+
         const newRevelation = await DailyNumber.create({
             city: cityId,
             number,
-            date: new Date() // stored in UTC
+            date: nowUTC // this is IST time stored as correct UTC
         });
 
         res.status(201).json(newRevelation);
