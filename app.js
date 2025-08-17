@@ -26,8 +26,8 @@ const corsOptions = {
     credentials: true
 };
 
-app.use(cors());
-app.use(express.json(corsOptions));
+app.use(cors(corsOptions));
+app.use(express.json());
 
 // 3. Routes
 app.use('/api/auth', authRoutes);
