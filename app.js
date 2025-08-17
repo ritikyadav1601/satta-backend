@@ -13,7 +13,7 @@ connectDB();
 // 2. Middlewares
 const corsOptions = {
     origin: [
-        'http://localhost:3000', // <-- frontend on localhost
+        'http://167.88.39.251:3000', // <-- frontend on localhost
         'http://a4satta.com',
         'https://a4satta.com',
         'http://www.a4satta.com',
