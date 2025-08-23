@@ -51,10 +51,6 @@ export async function getTodayNumbers(req, res) {
 export async function addNewNumber(req, res) {
     await connectDB();
 
-    if (req.method !== 'POST') {
-        return res.status(405).json({ message: "Method not allowed" });
-    }
-
     try {
         const { cityId, number } = req.body;
 
@@ -64,18 +60,16 @@ export async function addNewNumber(req, res) {
         // Check if already exists
         const exists = await DailyNumber.findOne({
             city: cityId,
-            date: {
-                $gte: todayUTCStart,
-                $lte: todayUTCEnd
-            }
+            date: { $gte: todayUTCStart, $lte: todayUTCEnd }
         });
 
         if (exists) {
             return res.status(400).json({ message: "Revelation already exists for today" });
         }
 
-        // ✅ Save IST as UTC
-        const nowUTC = new Date();
+        // Use current IST time, convert to UTC, and store that
+        const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const nowUTC = new Date(nowIST.toISOString());
 
         const newRevelation = await DailyNumber.create({
             city: cityId,

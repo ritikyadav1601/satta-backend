@@ -221,56 +221,34 @@ router.delete('/delete-number/:id', async (req, res) => {
     }
 });
 
+// Get results by date
 router.get('/result-by-date', async (req, res) => {
     try {
         const { date, city } = req.query;
 
         if (!date) {
-            return res.status(400).json({
-                success: false,
-                message: 'Date parameter is required'
-            });
+            return res.status(400).json({ message: 'Date is required' });
         }
 
-        // Convert input date to IST day range in UTC
+        // Parse the input date and calculate IST day range
         const [year, month, day] = date.split('-').map(Number);
-        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
+        const inputDate = new Date(Date.UTC(year, month - 1, day));
+        const { start, end } = getISTDayRange(inputDate);
 
-        // Create start of day in IST (00:00:00)
-        const istStart = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-
-        // Create end of day in IST (23:59:59.999)
-        const istEnd = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
-
-        // Convert to UTC for querying
-        const startDate = new Date(istStart.getTime() - istOffset);
-        const endDate = new Date(istEnd.getTime() - istOffset);
-
-        // Find all results for the specified IST date
+        // Query MongoDB for results within the IST day range
         const results = await DailyNumber.find({
-            date: {
-                $gte: startDate,
-                $lte: endDate
-            }
+            date: { $gte: start, $lte: end }
         }).populate('city');
 
-        // If city parameter is provided, filter results (case-insensitive)
-        let filteredResults = results;
-        if (city) {
-            filteredResults = results.filter(r =>
-                r.city.name.toLowerCase() === city.toLowerCase()
-            );
-        }
+        // Filter by city if provided
+        const filteredResults = city
+            ? results.filter(r => r.city.name.toLowerCase() === city.toLowerCase())
+            : results;
 
         res.status(200).json(filteredResults);
-
     } catch (error) {
         console.error('Error in result-by-date:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Server error',
-            error: error.message
-        });
+        res.status(500).json({ message: 'Server error', error: error.message });
     }
 });
 
