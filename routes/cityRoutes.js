@@ -279,31 +279,33 @@ router.get('/results-comparison', async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Current time in IST
-        const nowUTC = new Date();
-        const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
-        const nowIST = new Date(nowUTC.getTime() + istOffset);
+        // ✅ Get IST offset
+        const IST_OFFSET = 5.5 * 60 * 60 * 1000;
 
-        // Calculate IST date boundaries
+        // ✅ Current IST time
+        const nowIST = new Date(Date.now() + IST_OFFSET);
+
+        // ✅ Build IST start & end of today
         const todayISTStart = new Date(nowIST);
-        todayISTStart.setUTCHours(0, 0, 0, 0);
+        todayISTStart.setHours(0, 0, 0, 0);
 
-        const todayISTEnd = new Date(todayISTStart);
-        todayISTEnd.setUTCHours(23, 59, 59, 999);
+        const todayISTEnd = new Date(nowIST);
+        todayISTEnd.setHours(23, 59, 59, 999);
 
+        // ✅ Build IST start & end of yesterday
         const yesterdayISTStart = new Date(todayISTStart);
-        yesterdayISTStart.setUTCDate(yesterdayISTStart.getUTCDate() - 1);
+        yesterdayISTStart.setDate(yesterdayISTStart.getDate() - 1);
 
         const yesterdayISTEnd = new Date(todayISTEnd);
-        yesterdayISTEnd.setUTCDate(yesterdayISTEnd.getUTCDate() - 1);
+        yesterdayISTEnd.setDate(yesterdayISTEnd.getDate() - 1);
 
-        // Convert to UTC for DB queries
-        const todayUTCStart = new Date(todayISTStart.getTime() - istOffset);
-        const todayUTCEnd = new Date(todayISTEnd.getTime() - istOffset);
-        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - istOffset);
-        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - istOffset);
+        // ✅ Convert IST → UTC for DB queries
+        const todayUTCStart = new Date(todayISTStart.getTime() - IST_OFFSET);
+        const todayUTCEnd = new Date(todayISTEnd.getTime() - IST_OFFSET);
+        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - IST_OFFSET);
+        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - IST_OFFSET);
 
-        // Fetch results
+        // ✅ Fetch results for yesterday & today
         const [yesterdayResults, todayResults] = await Promise.all([
             DailyNumber.find({
                 date: { $gte: yesterdayUTCStart, $lte: yesterdayUTCEnd }
@@ -313,58 +315,48 @@ router.get('/results-comparison', async (req, res) => {
             }).populate('city')
         ]);
 
-        // Helper to format time
+        // Helper to format time in 12-hour IST
         const formatTime12Hour = (time24) => {
             const [hours, minutes] = time24.split(':');
-            const hour = parseInt(hours);
-            const ampm = hour >= 12 ? 'PM' : 'AM';
-            const hour12 = hour % 12 || 12;
-            return `${hour12}:${minutes} ${ampm}`;
+            const h = parseInt(hours, 10);
+            const ampm = h >= 12 ? "PM" : "AM";
+            const h12 = h % 12 || 12;
+            return `${h12}:${minutes} ${ampm}`;
         };
 
-        // Create maps
+        // Build maps for quick lookup
         const yesterdayMap = new Map();
         const todayMap = new Map();
 
         yesterdayResults.forEach(r => yesterdayMap.set(r.city._id.toString(), r.number));
         todayResults.forEach(r => todayMap.set(r.city._id.toString(), r.number));
 
-        // Prepare response data
+        // ✅ Prepare response
         const result = cities.map(city => {
             const cityId = city._id.toString();
             const [revHour, revMin] = city.revelationTime.split(':').map(Number);
 
-            // Create revelation time in IST for today
+            // Build today's reveal time in IST
             const revealTimeIST = new Date(todayISTStart);
-            revealTimeIST.setUTCHours(revHour, revMin, 0, 0);
+            revealTimeIST.setHours(revHour, revMin, 0, 0);
 
-            // Check if today's revelation time has passed in IST
+            // Has the revelation time passed in IST?
             const isRevealTimePassed = nowIST >= revealTimeIST;
 
-            // For cities with late-night revelation times (10 PM or later)
             const isLateNightCity = revHour >= 22; // 10 PM or later
-
             let yesterdayCount = yesterdayMap.get(cityId) || '-';
             let todayCount = todayMap.get(cityId) || '-';
             let status = 'WAIT';
 
             if (isLateNightCity) {
-                // After revelation time: show normally
                 if (isRevealTimePassed) {
                     status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
-                }
-                // Before revelation time: show yesterday as yesterday, today as not available
-                else {
-                    // Show actual yesterday result
-                    yesterdayCount = yesterdayMap.get(cityId) || '-';
-                    // Don't show today's result yet
+                } else {
                     todayCount = '-';
                     status = 'WAIT';
                 }
             } else {
-                // For non-late-night cities
                 if (isRevealTimePassed) {
-                    todayCount = todayMap.get(cityId) || '-';
                     status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
                 } else {
                     todayCount = '-';
@@ -391,7 +383,7 @@ router.get('/results-comparison', async (req, res) => {
         console.error("Results comparison error:", error);
         res.status(500).json({
             success: false,
-            message: 'Server error',
+            message: "Server error",
             error: error.message
         });
     }
