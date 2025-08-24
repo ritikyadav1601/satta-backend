@@ -275,119 +275,110 @@ router.get('/result-by-date', async (req, res) => {
 });
 
 // ------ get today and yesterday results
-router.get('/results-comparison', async (req, res) => {
+function getISTGameDayRange(date = new Date()) {
+    const IST_OFFSET = 5.5 * 60 * 60 * 1000; // 5.5 hours
+    const nowIST = new Date(date.getTime() + IST_OFFSET);
+
+    // Start = today 18:00 IST
+    const startIST = new Date(nowIST);
+    startIST.setHours(18, 0, 0, 0);
+
+    // If before 18:00 IST, roll back to yesterday 18:00
+    if (nowIST < startIST) {
+        startIST.setDate(startIST.getDate() - 1);
+    }
+
+    // End = next day 17:59:59 IST
+    const endIST = new Date(startIST);
+    endIST.setDate(endIST.getDate() + 1);
+    endIST.setMilliseconds(-1);
+
+    // Convert back to UTC
+    const startUTC = new Date(startIST.getTime() - IST_OFFSET);
+    const endUTC = new Date(endIST.getTime() - IST_OFFSET);
+
+    return { startUTC, endUTC, startIST };
+}
+
+/**
+ * GET /results-comparison
+ * Returns yesterday + today results for all cities
+ */
+router.get("/results-comparison", async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // ✅ Get IST offset
-        const IST_OFFSET = 5.5 * 60 * 60 * 1000;
+        // Today range
+        const { startUTC: todayStart, endUTC: todayEnd, startIST } = getISTGameDayRange();
 
-        // ✅ Current IST time
-        const nowIST = new Date(Date.now() + IST_OFFSET);
+        // Yesterday range = todayStart - 1 day
+        const yesterdayStart = new Date(todayStart);
+        yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+        const yesterdayEnd = new Date(todayEnd);
+        yesterdayEnd.setDate(yesterdayEnd.getDate() - 1);
 
-        // ✅ Build IST start & end of today
-        const todayISTStart = new Date(nowIST);
-        todayISTStart.setHours(0, 0, 0, 0);
+        // Fetch revelations
+        const todayResults = await DailyNumber.find({
+            date: { $gte: todayStart, $lte: todayEnd },
+        });
 
-        const todayISTEnd = new Date(nowIST);
-        todayISTEnd.setHours(23, 59, 59, 999);
+        const yesterdayResults = await DailyNumber.find({
+            date: { $gte: yesterdayStart, $lte: yesterdayEnd },
+        });
 
-        // ✅ Build IST start & end of yesterday
-        const yesterdayISTStart = new Date(todayISTStart);
-        yesterdayISTStart.setDate(yesterdayISTStart.getDate() - 1);
-
-        const yesterdayISTEnd = new Date(todayISTEnd);
-        yesterdayISTEnd.setDate(yesterdayISTEnd.getDate() - 1);
-
-        // ✅ Convert IST → UTC for DB queries
-        const todayUTCStart = new Date(todayISTStart.getTime() - IST_OFFSET);
-        const todayUTCEnd = new Date(todayISTEnd.getTime() - IST_OFFSET);
-        const yesterdayUTCStart = new Date(yesterdayISTStart.getTime() - IST_OFFSET);
-        const yesterdayUTCEnd = new Date(yesterdayISTEnd.getTime() - IST_OFFSET);
-
-        // ✅ Fetch results for yesterday & today
-        const [yesterdayResults, todayResults] = await Promise.all([
-            DailyNumber.find({
-                date: { $gte: yesterdayUTCStart, $lte: yesterdayUTCEnd }
-            }).populate('city'),
-            DailyNumber.find({
-                date: { $gte: todayUTCStart, $lte: todayUTCEnd }
-            }).populate('city')
-        ]);
-
-        // Helper to format time in 12-hour IST
-        const formatTime12Hour = (time24) => {
-            const [hours, minutes] = time24.split(':');
-            const h = parseInt(hours, 10);
-            const ampm = h >= 12 ? "PM" : "AM";
-            const h12 = h % 12 || 12;
-            return `${h12}:${minutes} ${ampm}`;
-        };
-
-        // Build maps for quick lookup
-        const yesterdayMap = new Map();
-        const todayMap = new Map();
-
-        yesterdayResults.forEach(r => yesterdayMap.set(r.city._id.toString(), r.number));
-        todayResults.forEach(r => todayMap.set(r.city._id.toString(), r.number));
-
-        // ✅ Prepare response
-        const result = cities.map(city => {
-            const cityId = city._id.toString();
-            const [revHour, revMin] = city.revelationTime.split(':').map(Number);
-
-            // Build today's reveal time in IST
-            const revealTimeIST = new Date(todayISTStart);
-            revealTimeIST.setHours(revHour, revMin, 0, 0);
-
-            // Has the revelation time passed in IST?
-            const isRevealTimePassed = nowIST >= revealTimeIST;
-
-            const isLateNightCity = revHour >= 22; // 10 PM or later
-            let yesterdayCount = yesterdayMap.get(cityId) || '-';
-            let todayCount = todayMap.get(cityId) || '-';
-            let status = 'WAIT';
-
-            if (isLateNightCity) {
-                if (isRevealTimePassed) {
-                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
-                } else {
-                    todayCount = '-';
-                    status = 'WAIT';
-                }
-            } else {
-                if (isRevealTimePassed) {
-                    status = todayCount !== '-' ? 'DECLARED' : 'WAIT';
-                } else {
-                    todayCount = '-';
-                    status = 'WAIT';
-                }
-            }
+        // Build response
+        const response = cities.map((city) => {
+            const today = todayResults.find((r) => r.city.toString() === city._id.toString());
+            const yesterday = yesterdayResults.find((r) => r.city.toString() === city._id.toString());
 
             return {
-                id: city._id,
-                name: city.name,
-                time: formatTime12Hour(city.revelationTime),
-                yesterdayCount,
-                todayCount,
-                status
+                cityId: city._id,
+                cityName: city.name,
+                revelationTime: city.revelationTime,
+                yesterdayNumber: yesterday ? yesterday.number : "XX",
+                todayNumber: today ? today.number : "XX",
             };
         });
 
-        res.status(200).json({
-            success: true,
-            data: result
-        });
-
-    } catch (error) {
-        console.error("Results comparison error:", error);
-        res.status(500).json({
-            success: false,
-            message: "Server error",
-            error: error.message
-        });
+        res.json(response);
+    } catch (err) {
+        console.error("Error in /results-comparison:", err);
+        res.status(500).json({ error: "Internal server error" });
     }
 });
+
+/**
+ * GET /daily-results
+ * Returns today's results (aligned to 18:00 IST day)
+ */
+router.get("/daily-results", async (req, res) => {
+    try {
+        const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
+
+        const { startUTC, endUTC } = getISTGameDayRange();
+
+        const results = await DailyNumber.find({
+            date: { $gte: startUTC, $lte: endUTC },
+        });
+
+        const response = cities.map((city) => {
+            const revelation = results.find((r) => r.city.toString() === city._id.toString());
+
+            return {
+                cityId: city._id,
+                cityName: city.name,
+                revelationTime: city.revelationTime,
+                number: revelation ? revelation.number : "XX",
+            };
+        });
+
+        res.json(response);
+    } catch (err) {
+        console.error("Error in /daily-results:", err);
+        res.status(500).json({ error: "Internal server error" });
+    }
+});
+
 
 
 // Get current month's results for all cities

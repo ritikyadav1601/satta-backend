@@ -39,7 +39,7 @@ app.get("/api/timing-sections", getSectionById);
 app.put("/api/timing-sections/:id", updateSection);
 
 app.get('/', (req, res) => {
-    return res.status(200).send("Server is working fine. 1");
+    return res.status(200).send("Server is working fine. 2");
 })
 
 // 4. Error handling

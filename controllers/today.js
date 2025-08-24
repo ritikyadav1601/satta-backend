@@ -8,22 +8,28 @@ function getISTDayRange() {
         new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
     );
 
-    // Start of IST day (00:00:00 IST)
-    const istStart = new Date(nowIST);
-    istStart.setHours(0, 0, 0, 0);
+    // Start of IST game day (18:00 IST)
+    const startIST = new Date(nowIST);
+    startIST.setHours(18, 0, 0, 0);
 
-    // End of IST day (23:59:59 IST)
-    const istEnd = new Date(nowIST);
-    istEnd.setHours(23, 59, 59, 999);
+    // If current time is before 18:00, shift start to yesterday 18:00
+    if (nowIST < startIST) {
+        startIST.setDate(startIST.getDate() - 1);
+    }
+
+    // End of IST game day = start + 24h - 1ms
+    const endIST = new Date(startIST);
+    endIST.setDate(endIST.getDate() + 1);
+    endIST.setMilliseconds(endIST.getMilliseconds() - 1);
 
     // ✅ Convert IST → UTC correctly
-    const startUTC = new Date(istStart.getTime() - (5.5 * 60 * 60 * 1000));
-    const endUTC = new Date(istEnd.getTime() - (5.5 * 60 * 60 * 1000));
+    const startUTC = new Date(startIST.getTime() - (5.5 * 60 * 60 * 1000));
+    const endUTC = new Date(endIST.getTime() - (5.5 * 60 * 60 * 1000));
 
     return { start: startUTC, end: endUTC };
 }
 
-// ✅ GET Today's Numbers (IST-based)
+// ✅ GET Today's Numbers (IST-based game day: 18:00 → 17:59)
 export async function getTodayNumbers(req, res) {
     await connectDB();
 
@@ -31,10 +37,7 @@ export async function getTodayNumbers(req, res) {
         const { start, end } = getISTDayRange();
 
         const revelations = await DailyNumber.find({
-            date: {
-                $gte: start,
-                $lte: end
-            }
+            date: { $gte: start, $lte: end }
         }).populate('city', 'name revelationTime revelationOrder');
 
         res.status(200).json(revelations);
