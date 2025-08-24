@@ -1,27 +1,31 @@
 import express from 'express';
 import City from '../models/City.js';
-import { addNewNumber, getTodayNumbers } from '../controllers/today.js';
+import { addNewNumber, getTodayNumbers, getNumbersByDate } from '../controllers/today.js';
 import DailyNumber from '../models/DailyNumber.js';
 
 const router = express.Router();
 
-// Add new city
+// Helper function to get date without time
+function getDateOnly(date = new Date()) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+// Add new city (removed time-related fields)
 router.post('/', async (req, res) => {
     try {
-        const { name, revelationTime, revelationOrder } = req.body;
+        const { name, revelationOrder } = req.body;
 
         // Validate required fields
-        if (!name || !revelationTime || !revelationOrder) {
+        if (!name || !revelationOrder) {
             return res.status(400).json({
                 success: false,
-                message: 'Name, revelationTime and revelationOrder are required'
+                message: 'Name and revelationOrder are required'
             });
         }
 
         // Create new city
         const newCity = await City.create({
             name,
-            revelationTime,
             revelationOrder
         });
 
@@ -32,7 +36,6 @@ router.post('/', async (req, res) => {
 
     } catch (error) {
         if (error.code === 11000) {
-            // Duplicate key error
             return res.status(400).json({
                 success: false,
                 message: 'City name or revelation order already exists'
@@ -64,7 +67,7 @@ router.get('/', async (req, res) => {
     }
 });
 
-// delete the city
+// Delete city
 router.delete('/:id', async (req, res) => {
     try {
         const cityId = req.params.id;
@@ -97,17 +100,17 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
-// PUT endpoint to update a city
+// Update city (removed time-related fields)
 router.put('/:id', async (req, res) => {
     try {
-        const { name, revelationTime, revelationOrder, isActive } = req.body;
+        const { name, revelationOrder, isActive } = req.body;
         const cityId = req.params.id;
 
         // Validate required fields
-        if (!name || !revelationTime || !revelationOrder) {
+        if (!name || !revelationOrder) {
             return res.status(400).json({
                 success: false,
-                message: 'Name, revelationTime and revelationOrder are required'
+                message: 'Name and revelationOrder are required'
             });
         }
 
@@ -115,7 +118,6 @@ router.put('/:id', async (req, res) => {
             cityId,
             {
                 name,
-                revelationTime,
                 revelationOrder,
                 isActive: isActive !== undefined ? isActive : true
             },
@@ -149,22 +151,20 @@ router.put('/:id', async (req, res) => {
     }
 });
 
+// Get today's results
 router.get("/today-result", getTodayNumbers);
 
+// Add number for today
 router.post("/add-number", addNewNumber);
 
+// Update number for today
 router.put('/update-number/:id', async (req, res) => {
     try {
         const { number } = req.body;
         const revelationId = req.params.id;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
 
-        const updatedRevelation = await DailyNumber.findOneAndUpdate(
-            {
-                _id: revelationId,
-                date: { $gte: today }
-            },
+        const updatedRevelation = await DailyNumber.findByIdAndUpdate(
+            revelationId,
             { number },
             { new: true }
         ).populate('city');
@@ -172,7 +172,7 @@ router.put('/update-number/:id', async (req, res) => {
         if (!updatedRevelation) {
             return res.status(404).json({
                 success: false,
-                message: 'Revelation not found or not from today'
+                message: 'Revelation not found'
             });
         }
 
@@ -189,21 +189,18 @@ router.put('/update-number/:id', async (req, res) => {
         });
     }
 });
+
+// Delete number
 router.delete('/delete-number/:id', async (req, res) => {
     try {
         const revelationId = req.params.id;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
 
-        const deletedRevelation = await DailyNumber.findOneAndDelete({
-            _id: revelationId,
-            date: { $gte: today }
-        });
+        const deletedRevelation = await DailyNumber.findByIdAndDelete(revelationId);
 
         if (!deletedRevelation) {
             return res.status(404).json({
                 success: false,
-                message: 'Revelation not found or not from today'
+                message: 'Revelation not found'
             });
         }
 
@@ -222,99 +219,32 @@ router.delete('/delete-number/:id', async (req, res) => {
 });
 
 // Get results by date
-router.get('/result-by-date', async (req, res) => {
-    try {
-        const { date, city } = req.query;
+router.get('/result-by-date', getNumbersByDate);
 
-        if (!date) {
-            return res.status(400).json({ message: 'Date is required' });
-        }
-
-        // Parse the input date and calculate IST day range
-        const [year, month, day] = date.split('-').map(Number);
-        const inputDate = new Date(Date.UTC(year, month - 1, day));
-        const { start, end } = getISTDayRange(inputDate);
-
-        // Query MongoDB for results within the IST day range
-        const results = await DailyNumber.find({
-            date: { $gte: start, $lte: end }
-        }).populate('city');
-
-        // Filter by city if provided
-        const filteredResults = city
-            ? results.filter(r => r.city.name.toLowerCase() === city.toLowerCase())
-            : results;
-
-        res.status(200).json(filteredResults);
-    } catch (error) {
-        console.error('Error in result-by-date:', error);
-        res.status(500).json({ message: 'Server error', error: error.message });
-    }
-});
-
-// ------ get today and yesterday results
-function getISTGameDayRange(date = new Date()) {
-    const IST_OFFSET = 5.5 * 60 * 60 * 1000; // 5.5 hours
-    const nowIST = new Date(date.getTime() + IST_OFFSET);
-
-    // Start = today 18:00 IST
-    const startIST = new Date(nowIST);
-    startIST.setHours(18, 0, 0, 0);
-
-    // If before 18:00 IST, roll back to yesterday 18:00
-    if (nowIST < startIST) {
-        startIST.setDate(startIST.getDate() - 1);
-    }
-
-    // End = next day 17:59:59 IST
-    const endIST = new Date(startIST);
-    endIST.setDate(endIST.getDate() + 1);
-    endIST.setMilliseconds(-1);
-
-    // Convert back to UTC
-    const startUTC = new Date(startIST.getTime() - IST_OFFSET);
-    const endUTC = new Date(endIST.getTime() - IST_OFFSET);
-
-    return { startUTC, endUTC, startIST };
-}
-
-/**
- * GET /results-comparison
- * Returns yesterday + today results for all cities
- */
+// Get today and yesterday results comparison
 router.get("/results-comparison", async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
 
-        // Today range
-        const { startUTC: todayStart, endUTC: todayEnd, startIST } = getISTGameDayRange();
-
-        // Yesterday range = todayStart - 1 day
-        const yesterdayStart = new Date(todayStart);
-        yesterdayStart.setDate(yesterdayStart.getDate() - 1);
-        const yesterdayEnd = new Date(todayEnd);
-        yesterdayEnd.setDate(yesterdayEnd.getDate() - 1);
+        const today = getDateOnly();
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
 
         // Fetch revelations
-        const todayResults = await DailyNumber.find({
-            date: { $gte: todayStart, $lte: todayEnd },
-        });
-
-        const yesterdayResults = await DailyNumber.find({
-            date: { $gte: yesterdayStart, $lte: yesterdayEnd },
-        });
+        const todayResults = await DailyNumber.find({ date: today });
+        const yesterdayResults = await DailyNumber.find({ date: yesterday });
 
         // Build response
         const response = cities.map((city) => {
-            const today = todayResults.find((r) => r.city.toString() === city._id.toString());
-            const yesterday = yesterdayResults.find((r) => r.city.toString() === city._id.toString());
+            const todayResult = todayResults.find((r) => r.city.toString() === city._id.toString());
+            const yesterdayResult = yesterdayResults.find((r) => r.city.toString() === city._id.toString());
 
             return {
                 cityId: city._id,
                 cityName: city.name,
-                revelationTime: city.revelationTime,
-                yesterdayNumber: yesterday ? yesterday.number : "XX",
-                todayNumber: today ? today.number : "XX",
+                revelationOrder: city.revelationOrder,
+                yesterdayNumber: yesterdayResult ? yesterdayResult.number : "XX",
+                todayNumber: todayResult ? todayResult.number : "XX",
             };
         });
 
@@ -325,19 +255,13 @@ router.get("/results-comparison", async (req, res) => {
     }
 });
 
-/**
- * GET /daily-results
- * Returns today's results (aligned to 18:00 IST day)
- */
+// Get today's results
 router.get("/daily-results", async (req, res) => {
     try {
         const cities = await City.find({ isActive: true }).sort({ revelationOrder: 1 });
+        const today = getDateOnly();
 
-        const { startUTC, endUTC } = getISTGameDayRange();
-
-        const results = await DailyNumber.find({
-            date: { $gte: startUTC, $lte: endUTC },
-        });
+        const results = await DailyNumber.find({ date: today });
 
         const response = cities.map((city) => {
             const revelation = results.find((r) => r.city.toString() === city._id.toString());
@@ -345,7 +269,7 @@ router.get("/daily-results", async (req, res) => {
             return {
                 cityId: city._id,
                 cityName: city.name,
-                revelationTime: city.revelationTime,
+                revelationOrder: city.revelationOrder,
                 number: revelation ? revelation.number : "XX",
             };
         });
@@ -357,14 +281,11 @@ router.get("/daily-results", async (req, res) => {
     }
 });
 
-
-
 // Get current month's results for all cities
 router.get('/monthly-results', async (req, res) => {
     try {
-        // Get current date information
         const today = new Date();
-        const currentMonth = today.getMonth() + 1;
+        const currentMonth = today.getMonth();
         const currentYear = today.getFullYear();
         const daysInMonth = today.getDate();
 
@@ -374,23 +295,19 @@ router.get('/monthly-results', async (req, res) => {
             .select('name _id');
 
         // Calculate date range for the current month up to today
-        const startDate = new Date(currentYear, currentMonth - 1, 1);
-        const endDate = new Date(currentYear, currentMonth - 1, daysInMonth);
-        endDate.setHours(23, 59, 59, 999);
+        const startDate = new Date(currentYear, currentMonth, 1);
+        const endDate = new Date(currentYear, currentMonth, daysInMonth);
 
         // Get all results for this time period
         const results = await DailyNumber.find({
-            date: {
-                $gte: startDate,
-                $lte: endDate
-            }
+            date: { $gte: startDate, $lte: endDate }
         }).populate('city', 'name');
 
         // Create a nested map: date -> cityId -> number
         const resultsMap = new Map();
 
         results.forEach(result => {
-            const dateKey = formatDateKey(result.date);
+            const dateKey = `${result.date.getDate().toString().padStart(2, '0')}-${(currentMonth + 1).toString().padStart(2, '0')}`;
             if (!resultsMap.has(dateKey)) {
                 resultsMap.set(dateKey, new Map());
             }
@@ -400,7 +317,8 @@ router.get('/monthly-results', async (req, res) => {
         // Prepare response data
         const dates = [];
         for (let day = 1; day <= daysInMonth; day++) {
-            dates.push(formatDisplayDate(day, currentMonth));
+            const monthAbbr = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][currentMonth];
+            dates.push(`${day.toString().padStart(2, '0')}-${monthAbbr}`);
         }
 
         const responseData = {
@@ -410,7 +328,7 @@ router.get('/monthly-results', async (req, res) => {
             })),
             dates,
             data: dates.map(date => {
-                const dateKey = date.split('-')[0] + '-' + currentMonth.toString().padStart(2, '0');
+                const dateKey = date.split('-')[0] + '-' + (currentMonth + 1).toString().padStart(2, '0');
                 const dayResults = resultsMap.get(dateKey) || new Map();
                 return {
                     date,
@@ -435,45 +353,36 @@ router.get('/monthly-results', async (req, res) => {
         });
     }
 });
-// Get yearly results for a specific city
-// Get yearly results by city name
 
+// Get yearly results by city name
 router.get('/yearly-results/:cityName', async (req, res) => {
     try {
-        // Convert hyphens back to spaces in city name (e.g., "shri-ganesh" => "shri ganesh")
         let { cityName } = req.params;
         cityName = cityName.replace(/-/g, ' ');
 
         const year = req.query.year || new Date().getFullYear();
 
-        // Validate city exists (case-insensitive search with trimmed whitespace)
+        // Validate city exists (case-insensitive search)
         const city = await City.findOne({
-            name: {
-                $regex: new RegExp(`^${cityName.trim()}$`, 'i')
-            }
+            name: { $regex: new RegExp(`^${cityName.trim()}$`, 'i') }
         });
 
         if (!city) {
             return res.status(404).json({
                 success: false,
                 message: 'City not found',
-                receivedCity: cityName,
-                suggestion: 'Check for typos or verify the city exists'
+                receivedCity: cityName
             });
         }
 
         // Get all results for this city in the specified year
-        const startDate = new Date(year, 0, 1); // Jan 1 of the year
-        const endDate = new Date(year, 11, 31); // Dec 31 of the year
-        endDate.setHours(23, 59, 59, 999);
+        const startDate = new Date(year, 0, 1);
+        const endDate = new Date(year, 11, 31);
 
         const results = await DailyNumber.find({
             city: city._id,
-            date: {
-                $gte: startDate,
-                $lte: endDate
-            }
-        }).sort({ date: 1 }); // Sort by date ascending
+            date: { $gte: startDate, $lte: endDate }
+        }).sort({ date: 1 });
 
         // Create a map: month -> day -> number
         const resultsMap = Array(12).fill().map(() => ({}));
@@ -484,10 +393,9 @@ router.get('/yearly-results/:cityName', async (req, res) => {
             resultsMap[month][day] = result.number !== undefined ? result.number : null;
         });
 
-        // Prepare response data with properly formatted city name
         const responseData = {
-            city: city.name, // Returns the properly capitalized name from DB
-            formattedCity: cityName.toLowerCase().replace(/\s+/g, '-'), // For frontend reference
+            city: city.name,
+            formattedCity: cityName.toLowerCase().replace(/\s+/g, '-'),
             year: parseInt(year),
             months: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
             daysInMonths: [
@@ -514,8 +422,6 @@ router.get('/yearly-results/:cityName', async (req, res) => {
 });
 
 // Bulk add historical data
-// Bulk add historical data
-// Update your existing bulk add endpoint to handle partial updates
 router.post('/bulk-add-historical', async (req, res) => {
     try {
         const { cityId, year, data } = req.body;
@@ -549,13 +455,7 @@ router.post('/bulk-add-historical', async (req, res) => {
                                     date: date
                                 },
                                 update: {
-                                    $set: {
-                                        number: number,
-                                        revealedAt: new Date(date.setHours(
-                                            parseInt(city.revelationTime.split(':')[0]),
-                                            parseInt(city.revelationTime.split(':')[1])
-                                        ))
-                                    }
+                                    $set: { number: number }
                                 },
                                 upsert: true
                             }
@@ -590,26 +490,5 @@ router.post('/bulk-add-historical', async (req, res) => {
         });
     }
 });
-
-// Helper functions
-function formatDateKey(date) {
-    const d = new Date(date);
-    return `${d.getDate().toString().padStart(2, '0')}-${(d.getMonth() + 1).toString().padStart(2, '0')}`;
-}
-
-function formatDisplayDate(day, month) {
-    const monthAbbr = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][month - 1];
-    return `${day.toString().padStart(2, '0')}-${monthAbbr}`;
-}
-
-// Helper function to format time in 12-hour format with AM/PM
-function formatTime(time24) {
-    const [hours, minutes] = time24.split(':');
-    const hour = parseInt(hours);
-    const ampm = hour >= 12 ? 'PM' : 'AM';
-    const hour12 = hour % 12 || 12;
-    return `${hour12}:${minutes} ${ampm}`;
-}
-
 
 export default router;

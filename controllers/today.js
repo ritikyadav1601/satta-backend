@@ -1,44 +1,29 @@
+// controllers/today.js
 import connectDB from "../config/db.js";
 import DailyNumber from "../models/DailyNumber.js";
 
-// ✅ Get IST day range in UTC
-function getISTDayRange() {
-    // Current IST date/time
-    const nowIST = new Date(
-        new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
-    );
-
-    // Start of IST game day (18:00 IST)
-    const startIST = new Date(nowIST);
-    startIST.setHours(18, 0, 0, 0);
-
-    // If current time is before 18:00, shift start to yesterday 18:00
-    if (nowIST < startIST) {
-        startIST.setDate(startIST.getDate() - 1);
-    }
-
-    // End of IST game day = start + 24h - 1ms
-    const endIST = new Date(startIST);
-    endIST.setDate(endIST.getDate() + 1);
-    endIST.setMilliseconds(endIST.getMilliseconds() - 1);
-
-    // ✅ Convert IST → UTC correctly
-    const startUTC = new Date(startIST.getTime() - (5.5 * 60 * 60 * 1000));
-    const endUTC = new Date(endIST.getTime() - (5.5 * 60 * 60 * 1000));
-
-    return { start: startUTC, end: endUTC };
+// Helper function to get date without time
+function getDateOnly(date = new Date()) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-// ✅ GET Today's Numbers (IST-based game day: 18:00 → 17:59)
+// Helper function to get yesterday's date
+function getYesterdayDate() {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return getDateOnly(yesterday);
+}
+
+// GET Today's Numbers
 export async function getTodayNumbers(req, res) {
     await connectDB();
 
     try {
-        const { start, end } = getISTDayRange();
-
+        const today = getDateOnly();
+        
         const revelations = await DailyNumber.find({
-            date: { $gte: start, $lte: end }
-        }).populate('city', 'name revelationTime revelationOrder');
+            date: today
+        }).populate('city', 'name revelationOrder');
 
         res.status(200).json(revelations);
     } catch (error) {
@@ -47,42 +32,65 @@ export async function getTodayNumbers(req, res) {
     }
 }
 
-// ✅ POST New Number (with IST day check)
+// POST New Number
 export async function addNewNumber(req, res) {
     await connectDB();
 
     try {
         const { cityId, number } = req.body;
+        const today = getDateOnly();
 
-        // Get IST day boundaries in UTC
-        const { start: todayUTCStart, end: todayUTCEnd } = getISTDayRange();
-
-        // Check if already exists
+        // Check if already exists for today
         const exists = await DailyNumber.findOne({
             city: cityId,
-            date: { $gte: todayUTCStart, $lte: todayUTCEnd }
+            date: today
         });
 
         if (exists) {
-            return res.status(400).json({ message: "Revelation already exists for today" });
+            return res.status(400).json({ message: "Number already exists for today" });
         }
-
-        // Use current IST time, convert to UTC, and store that
-        const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-        const nowUTC = new Date(nowIST.toISOString());
 
         const newRevelation = await DailyNumber.create({
             city: cityId,
             number,
-            date: nowUTC
+            date: today
         });
 
-        res.status(201).json(newRevelation);
+        const populatedRevelation = await DailyNumber.findById(newRevelation._id)
+            .populate('city', 'name revelationOrder');
+
+        res.status(201).json(populatedRevelation);
     } catch (error) {
         console.error("Error in addNewNumber:", error);
         res.status(400).json({
             message: "Error creating revelation",
             error: error.message
         });
+    }
+}
+
+// GET Numbers by specific date
+export async function getNumbersByDate(req, res) {
+    await connectDB();
+
+    try {
+        const { date } = req.query;
+        
+        if (!date) {
+            return res.status(400).json({ message: 'Date is required (YYYY-MM-DD format)' });
+        }
+
+        // Parse the date string to create a date object
+        const [year, month, day] = date.split('-').map(Number);
+        const queryDate = new Date(year, month - 1, day);
+
+        const revelations = await DailyNumber.find({
+            date: queryDate
+        }).populate('city', 'name revelationOrder');
+
+        res.status(200).json(revelations);
+    } catch (error) {
+        console.error("Error fetching numbers by date:", error);
+        res.status(500).json({ message: "Error fetching numbers by date" });
     }
 }

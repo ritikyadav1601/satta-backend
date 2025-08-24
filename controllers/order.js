@@ -1,6 +1,4 @@
-// import City from '../../../models/City';
-// import dbConnect from '../../../utils/dbConnect';
-
+// controllers/order.js
 import City from "../models/City.js";
 import TimingSection from "../models/TimingSection.js";
 
@@ -13,8 +11,6 @@ export default async function handler(req, res) {
         res.status(500).json({ message: 'Error fetching cities' });
     }
 }
-
-
 
 // Get all timing sections
 export const getAllSections = async (req, res) => {
@@ -106,7 +102,6 @@ export const initializeSections = async () => {
                 content: [
                     "👉 सीधे सट्टा कंपनी का No 1 खाईवाल-- ",
                     "♕♕ RAMAN BHAI KHAIWAL ♕♕",
-                    "⏰शिव गंगा ------------------ 12:15",
                 ]
             },
             {

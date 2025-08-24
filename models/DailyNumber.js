@@ -1,11 +1,15 @@
-// models/DailyRevelation.js
+// models/DailyNumber.js
 import mongoose from 'mongoose';
 
 const revelationSchema = new mongoose.Schema({
     date: {
         type: Date,
         required: true,
-        default: Date.now
+        default: () => {
+            // Store only the date part, no time
+            const today = new Date();
+            return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        }
     },
     city: {
         type: mongoose.Schema.Types.ObjectId,
@@ -17,13 +21,10 @@ const revelationSchema = new mongoose.Schema({
         required: true,
         min: 0,
         max: 100
-    },
-    revealedAt: {
-        type: Date,
     }
 }, { timestamps: true });
 
-// Compound index for fast queries
+// Compound index for fast queries - one entry per city per date
 revelationSchema.index({ date: 1, city: 1 }, { unique: true });
 
 export default mongoose.models.DailyRevelation || mongoose.model('DailyRevelation', revelationSchema);
