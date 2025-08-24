@@ -19,7 +19,8 @@ const corsOptions = {
         'http://www.a4satta.com',
         'https://www.a4satta.com',
         'http://a4sattakingnews.com',
-        'https://a4sattakingnews.com'
+        'https://a4sattakingnews.com',
+        'http://localhost:3000', 'http://10.0.0.167:3000'
     ],
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
