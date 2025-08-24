@@ -42,13 +42,8 @@ app.get("/api/timing-sections", getSectionById);
 app.put("/api/timing-sections/:id", updateSection);
 
 app.get('/', (req, res) => {
-<<<<<<< HEAD
-    return res.status(200).send("Server is working fine. 2");
-})
-=======
     return res.status(200).send("Server is working fine.");
 });
->>>>>>> 0ea603e (Issue Fixed)
 
 // 4. Error handling
 app.use(errorHandler);
